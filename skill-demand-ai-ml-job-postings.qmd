@@ -1,0 +1,603 @@
+---
+title: "Skill Demand in AI/ML Job Postings: Topic Models and Embeddings"
+format: pdf
+editor: visual
+---
+
+## AI/ML Job Listing Text Analysis
+
+### Introduction
+
+This study maps the current landscape of technical and non‑technical skill demands in Data Science and AI/ML job postings. Job advertisements reveal employer expectations and signal which tools, platforms, and soft skills are valued in hiring markets. Prior work uses keyword extraction, topic models, and embeddings to identify skill clusters and industry differences; recent interest centers on whether newer skill classes (MLOps, cloud, large language models) are replacing traditional big‑data tools (Hadoop, SAS, Spark) or coexisting alongside them. Understanding these dynamics helps educators, job‑seekers, and policy makers align training and hiring practices with labor market demand.
+
+### Research Question and Hypothesis
+
+**Research Questions:**
+
+Core RQ: What are the most in-demand technical and non-technical skills in data science and AI/ML job postings across different industries?
+
+**Hypothesis:**
+
+Industries with strong technology focus (e.g., IT, software, consulting) will emphasize MLOps, cloud, and deep learning skills, while finance and healthcare will emphasize data analysis, SQL, and regulatory or interpretability skills.
+
+### Data
+
+#### Data Source
+
+-   Dataset: “Data Science Job Postings & Skills (2024)” from Kaggle.
+
+-   Source URL: <https://www.kaggle.com/datasets/asaniczka/data-science-job-postings-and-skills>
+
+-   Data were originally scraped from LinkedIn and include job titles, companies, locations, extracted skill lists, and free‑text job summaries.
+
+#### Key Characteristics
+
+-   Number of documents (postings) after preprocessing: 12,217 (jobs_df).
+
+-   Vocabulary (after prep): \~8,653 terms.
+
+-   Time period: 2024
+
+-   Example relevant columns: job_link, job_title, company, location, job_skills (extracted skill tags), job_summary, job_level.
+
+```{r}
+library(tidyverse)
+library(tidytext)
+library(quanteda)
+library(quanteda.textplots)
+library(quanteda.textstats)
+library(wordcloud)
+library(ggplot2)
+library(readr)
+library(dplyr)
+library(stringr)
+library(text2vec)
+library(caret)
+library(glmnet)
+library(randomForest)
+library(Matrix)
+library(doParallel)
+library(pROC)
+```
+
+```{r}
+#new file paths for my new laptop
+#reading in my data sets (3), and combining into one dataset with my relevant information
+job_postings <- read.csv("C:/Users/analy/iCloudDrive/Desktop/DACSS Materials and Job Hunt/DACSS 758 Text as Data/Final Project Materials/archive (4)/job_postings.csv")
+job_skills <- read.csv("C:/Users/analy/iCloudDrive/Desktop/DACSS Materials and Job Hunt/DACSS 758 Text as Data/Final Project Materials/archive (4)/job_skills.csv")
+job_summmaries <- read.csv("C:/Users/analy/iCloudDrive/Desktop/DACSS Materials and Job Hunt/DACSS 758 Text as Data/Final Project Materials/archive (4)/job_summary.csv")
+```
+
+#### Data Cleaning & Preprocessing Process
+
+```{r}
+#cleaning my job_posting dataset to only have the columns I want
+job_postings_shortened <- select(job_postings, "job_link", "last_processed_time", "job_title":"job_type" )
+
+head(job_postings_shortened)
+```
+
+```{r}
+#combining job_skills and job_summary onto my clean job_posting
+combinded_job_data <- left_join(job_postings_shortened, job_skills)
+jobs_df <- left_join(combinded_job_data, job_summmaries)
+head(jobs_df) #shorted the name of my final, clean df
+```
+
+```{r}
+summary(jobs_df)
+```
+
+#### Descriptive Statistics & Visualizations (word frequency counts, word clouds, and co-occurrence matrices).
+
+```{r}
+glimpse(jobs_df)
+```
+
+```{r}
+# Select and clean text fields
+jobs_text_data <- jobs_df %>%
+  mutate(job_summary = str_squish(job_summary), #removing extra space between words
+         job_skills = str_squish(job_skills))
+
+# Create a corpus from the job descriptions
+jobs_corpus <- corpus(jobs_text_data$job_summary)
+
+# Summarize the corpus
+jobs_summary <- summary(jobs_corpus)
+jobs_summary
+
+# Access the Tokens column (number of words per document)
+jobs_summary$Tokens
+```
+
+```{r}
+#tokenize and remove punctuation and English stopwords
+jobs_tokens <- tokens(jobs_corpus, remove_punct = TRUE) %>%
+  tokens_remove(pattern = stopwords("en")) %>%
+  tokens_tolower()   #make all lowercase
+
+#create DFM (document-feature matrix)
+jobs_dfm <- dfm(jobs_tokens)
+
+#explore descriptives
+#view top words
+topfeatures(jobs_dfm, 20)
+
+#create a word cloud
+textplot_wordcloud(jobs_dfm, 
+                   max_words = 100, 
+                   color = "darkblue",
+                   random_order = FALSE,
+                   rotation = 0.25)
+```
+
+Interpretation:\
+The most frequent tokens are very general role or prose words: data (by far), experience, work, team, business, skills, years, management, support, systems, working, etc.
+
+The wordcloud showing those tokens large means the corpus is dominated by generic recruitment language (duties, experience, teamwork) rather than specific tools or technical terms.
+
+The prominence of "data" confirms the corpus is data-science–related, and the presence of "skills" / "years" / "experience" shows postings emphasize candidate qualifications and seniority. But this output does not yet tell me which technical tools (Python, SQL, AWS, MLOps, Spark, etc.) are in demand. It’s not the best view to measure skill demand.
+
+Expected vs unexpected:
+
+Expected: high-frequency functional words like "experience", "team", "work" are common in job ads — so their dominance is normal.
+
+Potentially unexpected: absence of clearly technical tokens in the top-20 (e.g., "python", "sql", "aws") suggests technical terms are less frequent overall or are drowned out by boilerplate when looking at raw token counts.
+
+```{r}
+#get top features as a tibble
+top_terms <- textstat_frequency(jobs_dfm, n = 25)
+top_terms
+
+#plot the most frequent terms
+ggplot(top_terms, aes(x = reorder(feature, frequency), y = frequency)) +
+  geom_col(fill = "steelblue") +
+  coord_flip() +
+  labs(title = "Top 25 Most Frequent Terms in Job Descriptions",
+       x = "Term",
+       y = "Frequency") +
+  theme_minimal()
+```
+
+Interpretation:\
+The top-25 raw tokens are dominated by boilerplate / role-language: "data" (by far), "experience", "work", "team", "business", "skills", "years", "management", etc. These are high-frequency across many documents (docfreq shows these terms appear in thousands of postings).
+
+The bar chart confirms this: the most “important” words by raw count are generic job-ad words rather than specific technical tools or skill phrases.
+
+At this raw-token level I am not yet seeing the true signal about in‑demand technical vs non‑technical skills. The corpus is flooded by recruitment boilerplate, which drowns out less frequent but more informative tokens (e.g., "python", "sql", "aws", "mlops").
+
+The strong presence of "data" and role/experience words does confirm I have a corpus of job ads, but it does not by itself indicate which concrete technologies or soft skills employers demand.
+
+Expected: Job postings commonly emphasize experience, teamwork, and years — so their dominance is normal.
+
+Potentially unexpected: absence of obvious tool names in the top-25 suggests technical terms are either lower-frequency, dispersed across many multi-word phrases, or buried in a separate skills field (job_skills) rather than the free-text summary.
+
+### Data Analysis
+
+#### Word Embedding
+
+```{r}
+#Word embeddings (GloVe) to map skill landscape 
+
+#preparing text2vec itoken object
+it <- itoken(jobs_df$job_summary,
+             preprocessor = tolower,
+             tokenizer = word_tokenizer,
+             progressbar = FALSE)
+
+vocab <- create_vocabulary(it, stopwords = stopwords("en"))
+vocab <- prune_vocabulary(vocab, term_count_min = 20)
+
+vectorizer <- vocab_vectorizer(vocab)
+tcm <- create_tcm(it, vectorizer, skip_grams_window = 10L)
+
+#fitting GloVe
+glove <- GlobalVectors$new(rank = 50, x_max = 10)
+wv_main <- glove$fit_transform(tcm, n_iter = 20, convergence_tol = 0.01)
+wv_context <- glove$components
+word_vectors <- wv_main + t(wv_context)
+
+#nearest neighbors for a target token
+nearest_neighbors <- function(target, n = 10) {
+  target <- tolower(target)
+  if (!target %in% rownames(word_vectors)) {
+    return(paste("Term not in vocabulary:", target))
+  }
+  vec <- word_vectors[target, , drop = FALSE]
+  sims <- sim2(x = word_vectors, y = vec, method = "cosine", norm = "l2")
+  sims_sorted <- sort(sims[,1], decreasing = TRUE)
+  head(sims_sorted, n + 1)[-1]  # drop the target itself
+}
+
+#example neighbors for tokens of interest
+terms_to_check <- c("mlops", "aws", "gcp", "azure", "python", "sql", "spark", "hadoop", "llm", "deep", "docker", "kubernetes")
+for (t in terms_to_check) {
+  cat("\nNearest neighbors for:", t, "\n")
+  print(nearest_neighbors(t, n = 10))
+}
+
+#saving an RDS of embeddings for later interactive exploration
+saveRDS(word_vectors, "job_word_vectors_glove50.rds")
+cat("Saved GloVe embeddings to job_word_vectors_glove50.rds\n")
+```
+
+Interpretation & Findings:
+
+-   Words around MLOps: When the postings mention “mlops,” they also often mention operational tools like pipeline, devops, ci, tooling, and devsecops.
+
+-   Cloud platforms cluster together: “aws,” “gcp,” and “azure” are close to each other and to words like “cloud,” “platforms,” “snowflake,” and “bigquery.”
+
+-   That means cloud providers are discussed together with cloud services and data platforms. Big-data tools form their own group: “spark,” “hadoop,” “hive,” “kafka,” and “emr” all appear together. This is the classic big-data ecosystem — it’s a different group from the MLOps/tools group.
+
+-   Programming and SQL are central: “python” and “sql” are strongly linked to other languages and database words. These basics are everywhere in job postings.
+
+-   LLM/Generative AI words cluster: “llm” groups with “nlp,” “generative,” “gpt,” “fine tune” — showing that Generative AI / LLM language forms its own topic area.
+
+-   MLOps and cloud skills are appearing together with DevOps and platform tools — employers talk about these operational skills as a set.
+
+-   Older big-data technologies (Hadoop, Spark) are still present but tend to appear in different contexts than MLOps tooling. That suggests coexistence or specialization (different roles), not a simple one-for-one replacement.
+
+-   Core skills like Python and SQL are still central across job postings.
+
+#### Supervised Learning
+
+```{r}
+#preconditions
+if (!exists("jobs_df")) stop("jobs_df not found. Run previous data-prep steps first.")
+if (!exists("dfm_all")) {
+  message("dfm_all not found — creating from jobs_df$job_summary with docnames = job_link")
+  if (!"job_link" %in% names(jobs_df)) stop("jobs_df must contain job_link to create dfm_all.")
+  jobs_corpus <- corpus(jobs_df$job_summary, docnames = as.character(jobs_df$job_link))
+  jobs_tokens <- tokens(jobs_corpus, remove_punct = TRUE) %>%
+    tokens_remove(pattern = stopwords("en")) %>%
+    tokens_tolower()
+  dfm_all <- dfm(jobs_tokens) %>% dfm_trim(min_termfreq = 5) %>% dfm_tfidf()
+  cat("Created dfm_all with dims:", dim(dfm_all), "\n")
+} else {
+  cat("Using existing dfm_all with dims:", dim(dfm_all), "\n")
+}
+
+#creating target label if missing
+if (!"tech_focus" %in% names(jobs_df)) {
+  tech_pattern <- regex("\\b(mlops|mlo ps|ci/cd|docker|kubernetes|k8s|aws|gcp|azure|cloud|terraform)\\b", ignore_case = TRUE)
+  jobs_df <- jobs_df %>%
+    mutate(tech_focus = if_else(str_detect(job_skills, tech_pattern) | str_detect(job_summary, tech_pattern), 1L, 0L))
+}
+cat("tech_focus distribution:\n"); print(table(jobs_df$tech_focus))
+
+#stratified train/test split
+set.seed(123)
+train_idx <- createDataPartition(jobs_df$tech_focus, p = 0.8, list = FALSE)
+train_docs <- as.character(jobs_df$job_link[train_idx])
+test_docs  <- as.character(jobs_df$job_link[-train_idx])
+
+#subseting dfm_all by document names (quanteda doc subsetting)
+dfm_train <- dfm_all[train_docs, ]
+dfm_test  <- dfm_all[test_docs, ]
+
+#converting dfm_train/dfm_test to dgCMatrix (quanteda::convert preferred, dense fallback)
+convert_to_dgC <- function(dfm_obj) {
+  sp <- tryCatch({
+    quanteda::convert(dfm_obj, to = "dgCMatrix")
+  }, error = function(e) NULL)
+  if (!is.null(sp) && inherits(sp, "dgCMatrix")) return(sp)
+
+  message("quanteda::convert(...,'dgCMatrix') failed; using dense->sparse fallback (may use more memory).")
+  dense <- quanteda::convert(dfm_obj, to = "matrix")
+  sp2 <- Matrix::Matrix(dense, sparse = TRUE)
+  if (!inherits(sp2, "dgCMatrix")) sp2 <- as(sp2, "dgCMatrix")
+  return(sp2)
+}
+
+x_train_sparse <- convert_to_dgC(dfm_train)
+x_test_sparse  <- convert_to_dgC(dfm_test)
+
+cat("x_train_sparse dims:", dim(x_train_sparse)[1], "x", dim(x_train_sparse)[2], "\n")
+cat("x_test_sparse dims:", dim(x_test_sparse)[1], "x", dim(x_test_sparse)[2], "\n")
+
+#preparing y labels
+y_train <- jobs_df$tech_focus[train_idx]
+y_test  <- jobs_df$tech_focus[-train_idx]
+
+#parallel cv.glmnet
+ncores <- max(1, parallel::detectCores() - 1)
+cl <- makePSOCKcluster(ncores); registerDoParallel(cl)
+set.seed(123)
+cvfit <- cv.glmnet(x = x_train_sparse, y = y_train, family = "binomial",
+                   nfolds = 5, parallel = TRUE, type.measure = "auc",
+                   standardize = TRUE, alpha = 0.5)
+stopCluster(cl); registerDoSEQ()
+
+print(cvfit)
+best_lambda <- cvfit$lambda.min
+cat("Best lambda:", best_lambda, "\n")
+
+#predicting & evaluating
+prob_test <- predict(cvfit, newx = x_test_sparse, s = "lambda.min", type = "response")
+pred_test <- ifelse(prob_test > 0.5, 1, 0)
+roc_obj <- pROC::roc(response = y_test, predictor = as.numeric(prob_test))
+auc_val <- pROC::auc(roc_obj)
+cat("Test AUC:", round(as.numeric(auc_val), 4), "\n")
+print(table(Predicted = pred_test, Actual = y_test))
+
+#saving model and extracting coefficients
+saveRDS(cvfit, "tech_focus_cvglmnet_model.rds")
+coef_sparse <- coef(cvfit, s = "lambda.min")
+coefs_df <- tibble(feature = rownames(as.matrix(coef_sparse)), coefficient = as.numeric(as.matrix(coef_sparse)[,1])) %>%
+  filter(feature != "(Intercept)" & abs(coefficient) > 0) %>%
+  arrange(desc(abs(coefficient)))
+
+cat("Top positive predictors (coeff > 0):\n"); print(head(filter(coefs_df, coefficient > 0), 20))
+cat("Top negative predictors (coeff < 0):\n"); print(head(filter(coefs_df, coefficient < 0), 20))
+```
+
+Interpretation:\
+The classifier predicts the presence of cloud/MLOps-related language (tech_focus) very well on the held-out test set: Test AUC = 0.9738, which is extremely high.
+
+-   Confusion matrix on the test set:
+
+    -   True negatives (TN) = 1396
+
+    -   False negatives (FN) = 203
+
+    -   False positives (FP) = 5
+
+    -   True positives (TP) = 839
+
+The model is very good at identifying postings labeled as “tech_focus” (cloud/MLOps keywords) and rarely makes false positive predictions. It misses some real tech postings (about 20% of positives are false negatives), but most predicted positives are correct.
+
+Top positive predictive tokens (words pushing the model toward predicting tech_focus) include cloud, cloud-based, aws, docker, gcp, azure, kubernetes, cd. Top negative predictors (words pushing the model away from tech_focus) include terms like excel, assistants, fees, license — words more common in non-infrastructure or administrative roles.
+
+The language of job postings does contain a strong, detectable signal for cloud/MLOps mentions.
+
+#### Topic Model STM
+
+STM — use metadata and interpret topics
+
+-   Why I use STM: it learns topics (word groups) and uses model topic prevalence as a function of covariates (e.g., tech_focus, posting_date, industry).
+
+-   I also use textProcessor + prepDocuments (STM package) which is robust to punctuation / stopwords and produces documents, vocab, meta.
+
+```{r}
+#parameters
+K_list <- c(10, 15, 20) #K values to probe with searchK
+use_searchK <- TRUE     #run searchK to help pick K 
+lower_thresh <- 20      #remove tokens appearing in fewer than lower_thresh docs
+do_stemming <- FALSE       
+prevalence_formula <- "tech_focus" #a character formula used for prevalence
+save_prefix <- "stm_results" # files will be saved with this prefix
+
+#package checks amd installing if missing
+required_pkgs <- c("stm", "tm", "SnowballC")
+to_install <- setdiff(required_pkgs, installed.packages()[, "Package"])
+if (length(to_install) > 0) {
+  message("Installing missing packages: ", paste(to_install, collapse = ", "))
+  install.packages(to_install)
+}
+library(stm)
+library(tm)
+if (do_stemming) {
+  if (!requireNamespace("SnowballC", quietly = TRUE)) {
+    stop("SnowballC is required for stemming but is not installed. Set do_stemming <- FALSE or install SnowballC.")
+  }
+  library(SnowballC)
+}
+
+#preconditions
+if (!exists("jobs_df")) stop("jobs_df not found. Run previous data-prep steps first.")
+if (!"job_summary" %in% names(jobs_df)) stop("jobs_df must contain a 'job_summary' column with text.")
+
+#ensuring metadata columns used in prevalence_formula exist
+meta_vars <- all.vars(as.formula(paste0("~", prevalence_formula)))
+meta_vars <- setdiff(meta_vars, ".")  # remove stray
+missing_meta <- setdiff(meta_vars, names(jobs_df))
+if (length(missing_meta) > 0) {
+  message("Warning: the following variables referenced in prevalence_formula are not in jobs_df and will be ignored: ",
+          paste(missing_meta, collapse = ", "))
+  #removing missing from formula by keeping only present vars
+  present_meta <- intersect(meta_vars, names(jobs_df))
+  if (length(present_meta) == 0) {
+    prevalence_formula <- "1"  #no covariates
+  } else {
+    prevalence_formula <- paste(present_meta, collapse = " + ")
+  }
+}
+
+#preprocess text for STM
+message("Running stm::textProcessor (this uses 'tm' under the hood). This may take a minute...")
+processed <- textProcessor(documents = jobs_df$job_summary,
+                           metadata = jobs_df,
+                           lowercase = TRUE,
+                           removestopwords = TRUE,
+                           removenumbers = TRUE,
+                           removepunctuation = TRUE,
+                           stem = do_stemming)
+
+message("Preparing documents (prepDocuments) with lower.thresh = ", lower_thresh, " ...")
+prep <- prepDocuments(processed$documents, processed$vocab, processed$meta, lower.thresh = lower_thresh)
+docs <- prep$documents
+vocab <- prep$vocab
+meta <- prep$meta
+
+message("Documents after prep: ", length(docs), "; Vocabulary size after prep: ", length(vocab))
+
+#run searchK over K_list to help choose K
+chosen_K <- NULL
+if (use_searchK) {
+  message("Running searchK for K values: ", paste(K_list, collapse = ", "), 
+          ". This may take time depending on corpus size.")
+  #safe wrapper
+  sk <- tryCatch({
+    searchK(documents = docs, vocab = vocab, K = K_list,
+            prevalence = as.formula(paste("~", prevalence_formula)),
+            data = meta, runs = 10)   #runs controls variability
+  }, error = function(e) {
+    message("searchK failed: ", e$message, ". Proceeding to fit with fallback K.")
+    return(NULL)
+  })
+  if (!is.null(sk)) {
+    #save searchK output
+    saveRDS(sk, paste0(save_prefix, "_searchK.rds"))
+    message("Saved searchK results to: ", paste0(save_prefix, "_searchK.rds"))
+    #print concise table of results if available
+    if (!is.null(sk$results)) {
+      print(sk$results)
+      #pick K by a simple heuristic: maximize semcoh + exclusivity (both scaled)
+      res_df <- sk$results
+      #flexible column names
+      sem_col <- intersect(c("semcoh","semcoh.mean","semantic.coherence","semantic_coherence"), names(res_df))
+      ex_col  <- intersect(c("exclus","exclusivity","exclusivity.mean"), names(res_df))
+      if (length(sem_col) && length(ex_col)) {
+        semv <- res_df[[sem_col[1]]]
+        exv  <- res_df[[ex_col[1]]]
+        score <- scale(semv)[,1] + scale(exv)[,1]
+        chosen_K <- res_df$K[which.max(score)]
+        message("Heuristic chosen K = ", chosen_K, " (based on semantic coherence + exclusivity).")
+      } else if ("K" %in% names(res_df)) {
+        chosen_K <- res_df$K[1]
+        message("Could not compute sem/excl heuristic; defaulting to first K in results: ", chosen_K)
+      }
+    }
+  } else {
+    message("searchK returned NULL; will select fallback K.")
+  }
+}
+
+#fallback chosen K if none selected
+if (is.null(chosen_K)) {
+  chosen_K <- ifelse(length(K_list) > 0, K_list[ceiling(length(K_list)/2)], 15)
+  message("No chosen_K from searchK; defaulting to K = ", chosen_K)
+}
+
+#fit STM with chosen_K
+message("Fitting STM with K = ", chosen_K, " (this may take a while)...")
+set.seed(123)
+stm_fit <- stm(documents = docs, vocab = vocab, K = chosen_K,
+               prevalence = as.formula(paste("~", prevalence_formula)),
+               max.em.its = 75, data = meta, init.type = "Spectral")
+
+message("STM fit complete. Saving model to: ", paste0(save_prefix, "_stm_fit_K", chosen_K, ".rds"))
+saveRDS(stm_fit, paste0(save_prefix, "_stm_fit_K", chosen_K, ".rds"))
+
+#inspecting topics and example documents
+message("Top words per topic (labelTopics):")
+print(labelTopics(stm_fit, n = 10))
+
+#providing a few example documents per topic for manual inspection
+example_topics <- min(6, chosen_K)
+thoughts <- findThoughts(stm_fit, texts = as.character(jobs_df$job_summary), n = 3, topics = 1:example_topics)
+#printing short snippets for topics 1..example_topics
+for (t in 1:example_topics) {
+  message("\n--- Topic ", t, " example docs ---")
+  print(thoughts$docs[[t]])
+}
+
+#estimating effect of tech_focus on topic prevalence
+if ("tech_focus" %in% names(meta)) {
+  message("Estimating effect of tech_focus on topic prevalence (estimateEffect).")
+  prep_effect <- estimateEffect(1:chosen_K ~ tech_focus, stmobj = stm_fit, metadata = meta, uncertainty = "Global")
+  print(summary(prep_effect))
+  # Save effect object
+  saveRDS(prep_effect, paste0(save_prefix, "_estimateEffect_K", chosen_K, ".rds"))
+} else {
+  message("tech_focus not found in metadata; skipping estimateEffect for tech_focus.")
+}
+
+#saving vocab and processed objects for reproducibility
+saveRDS(list(docs = docs, vocab = vocab, meta = meta, processed = processed),
+        paste0(save_prefix, "_prep_K", chosen_K, ".rds"))
+message("Saved preprocessing artifacts to: ", paste0(save_prefix, "_prep_K", chosen_K, ".rds"))
+
+```
+
+Some Interpretations:\
+Topic quality and themes
+
+-   Many topics are dominated by generic/job‑ad language: lots of topics have top words like data, experience, team, work, business. That means much of the signal in the corpus is recruitment boilerplate rather than technical content.
+
+-   Several coherent, interpretable topics do appear:
+
+    -   Topic 5: clearly clinical / health / laboratory.
+
+    -   Topic 8: clearly machine‑learning / model engineering (words like learning, machine, models, pytorch, tensorflow — call this “ML / model dev”).
+
+    -   Topic 9: database / cloud / data‑engineering (azure, databricks, cloud, sql, pipelines — call this “Cloud / Data Engineering”).
+
+    -   Topic 4 and some others capture supply‑chain / SAP and non‑English tokens (French words like des, les) — these are industry‑ or region‑specific topics.
+
+    -   Topic 1 and 6 show strong company/location tokens (agoda, capital, city names) — employer‑specific language is surfacing as its own topics.
+
+-   Many topics remain noisy (generic words or company/place names). This reduces how cleanly topics map to “skill themes.”
+
+estimateEffect (tech_focus → topic prevalence)
+
+-   Many topics have highly significant coefficients for tech_focus (p-values very small), but direction and size vary:
+
+    -   Large positive associations (tech_focus more prevalent) include Topic 6 (+0.115), Topic 9 (+0.165), Topic 8 (+0.052), Topic 13 (+0.013), Topic 10 (+0.011). The biggest by far is Topic 9 (cloud/data engineering) and Topic 6 (company/CapitalOne-like cluster — see caveat below)
+
+    -   tech_focus postings tend to contain more of the cloud/data‑engineering / ML topic language (Topic 9 and Topic 8) than other postings. Clinical and some business/regulatory topics are less common in tech_focus ads.
+
+Key caveats
+
+-   Boilerplate and company/place tokens dominate several topics. Company names (agoda, capital) and location tokens are leaking into topics and can bias topic labeling.
+
+-   Because much of the corpus is generic words, I can get better topics for skills if I:
+
+    -   remove domain boilerplate tokens (experience, years, team, work, will, please),
+
+    -   compound phrases (machine learning, deep learning, data engineering) before STM,
+
+    -   or run STM only on job_skills or the skills portion of postings (less boilerplate).
+
+Overall: I ran STM (K=15) on 12,217 job summaries. The model identified coherent topics including ML/model development (pytorch, tensorflow, models) and Cloud/Data Engineering (azure, databricks, cloud, sql). Using estimateEffect, Topic 9 (Cloud/Data Engineering) was substantially more prevalent in postings flagged as tech-focused (estimate +0.165), and Topic 8 (ML/model dev) was also more prevalent (+0.052). These results indicate that cloud and ML topics cluster in tech-focused ads — consistent with coexistence of new infra skills with model development. Caveat: several topics capture boilerplate text or company-specific tokens; removing boilerplate phrases, compounding common multi-word skills) and then re-running STM could help for cleaner topics and stronger claims.
+
+### Discussion & Conclusion
+
+Key findings
+
+-   The analysis identifies coherent and actionable skill themes across 12,217 job postings. Word‑embedding clustering, STM, and a supervised classifier consistently highlight the same high‑level story: cloud/platform and MLOps/infra language, and ML/model‑development language, form distinct, strongly concentrated themes in a subset of postings, while classic big‑data tooling (Spark, Hadoop, Hive, Kafka) forms a separate cluster. Core skills such as Python and SQL appear throughout the corpus.
+
+-   STM estimateEffect shows cloud/data‑engineering language (Topic 9) is the single strongest positive correlate of postings labeled tech_focus (estimate ≈ +0.165); ML/model development (Topic 8) is also elevated (+0.052). The supervised classifier strongly detects cloud/MLOps language (test AUC = 0.9738), validating that these themes are predictable and concentrated.
+
+-   Across methods the evidence favors coexistence / specialization: newer infra and MLOps skills appear alongside model‑development language in tech‑oriented postings, while legacy big‑data tooling persists in other role clusters rather than being uniformly replaced.
+
+Did the results support the hypotheses?
+
+-   H1 (tech industries emphasize MLOps/cloud/deep learning): Supported. STM and embeddings show cloud and MLOps topics are concentrated in postings flagged as tech_focus and in technology‑oriented clusters.
+
+Limitations
+
+-   Boilerplate & company‑token leakage: Free‑text summaries are dominated by recruitment boilerplate and employer/place tokens (e.g., agoda, CapitalOne). These tokens create noisy topics and can bias topic labels. STM is sensitive to corpus composition; cleaner topics require removing boilerplate or focusing on the job_skills field.
+
+-   Sampling and coverage: The dataset is a secondary Kaggle scrape of LinkedIn postings. It may over‑ or under‑represent industries, company sizes, geographies, or job levels and does not capture applicants or hiring outcomes.
+
+-   Non‑English text: Presence of French and other tokens in some topics reduces topic homogeneity; language filtering or translation could be necessary for multinational corpora.
+
+Next Steps for Cleaner Inference:
+
+1.  Clean token noise and compound multiword skills
+
+    -   Remove high‑frequency job‑ad boilerplate tokens (experience, years, team, will, please).
+
+    -   Compound phrases upstream (e.g., "machine learning" → "machine_learning", "data engineering" → "data_engineering") so multiword skills are treated as single features.
+
+    -   Optionally run STM on job_skills (extracted skill tags) rather than full job_summary to focus the model on technical tokens.
+
+2.  Re‑run topic selection & validation
+
+    -   Fix searchK invocation and inspect coherence/exclusivity across multiple K values.
+
+    -   Validate topics by reading 8–12 example postings per topic and adjust labels accordingly.
+
+Contributions & implications
+
+-   For educators and program designers: the persistent centrality of Python and SQL plus the clear rise of cloud and MLOps themes suggests curricula should retain core programming/database content while adding modules on cloud platforms, containerization, and MLOps practices.
+
+-   For job‑seekers and career advisors: employers increasingly expect operational knowledge (CI/CD, Docker, Kubernetes) alongside modeling skills in tech‑focused roles; applicants should foreground both modeling and deployment/tooling experience.
+
+-   For researchers: combining STM, embeddings, and supervised learning is an effective triangulation strategy for mapping skill ecosystems from noisy job‑ad text, but careful preprocessing and validation are essential.
+
+Final statement
+
+-   This multi‑method analysis provides consistent descriptive evidence that new infra and ML skills coexist with, and are specialized relative to, older big‑data tooling across job postings. The findings are robust across embeddings, STM topic prevalence, and a high‑performing classifier, but causal claims about replacement require further work.
