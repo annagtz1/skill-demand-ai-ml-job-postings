@@ -3,6 +3,9 @@
 Analyzing what employers actually mean by "AI/ML skills" — using NLP to turn
 thousands of job postings into a map of the labor market.
 
+See the [project poster](./skill-demand-poster.pdf) for a one-page visual
+summary, or the full write-up below for the complete analysis.
+
 ## Overview
 
 Large-scale AI/ML and data science job postings were analyzed to identify
@@ -33,6 +36,7 @@ and understand how skills cluster and relate to each other.
 ## Repository structure
 
 ```
+├── skill-demand-poster.pdf                # one-page visual summary
 ├── skill-demand-ai-ml-job-postings.qmd    # full source code, analysis, and interpretation
 ├── skill-demand-ai-ml-job-postings.pdf    # rendered write-up with all output and visualizations
 └── README.md
@@ -78,4 +82,4 @@ tags, and free-text summaries.
 
 ## Author
 
-Anna Gutierrez — [portfolio](https://annagtz1.github.io) · [LinkedIn](https://www.linkedin.com/in/anna-gutierrez-m-s/)
+Anna Gutierrez — [Portfolio](https://annagtz1.github.io) · [LinkedIn](https://www.linkedin.com/in/anna-gutierrez-m-s/)
