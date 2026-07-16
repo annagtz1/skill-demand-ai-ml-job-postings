@@ -33,36 +33,48 @@ and understand how skills cluster and relate to each other.
 ## Repository structure
 
 ```
-├── data/               # raw and processed job posting data (or a data source note, if not included)
-├── notebooks/           # exploratory analysis and modeling notebooks
-├── src/                 # scripts for embeddings, topic modeling, classification
-├── outputs/              # figures, tables, model artifacts
-└── requirements.txt
+├── skill-demand-ai-ml-job-postings.qmd    # full source code, analysis, and interpretation
+├── skill-demand-ai-ml-job-postings.pdf    # rendered write-up with all output and visualizations
+└── README.md
 ```
 
 ## How to run
 
+This project was rendered to PDF from the accompanying `.qmd` file — see
+**`skill-demand-ai-ml-job-postings.pdf`** for the full analysis with output
+(word clouds, embedding neighbors, topic model results, classifier
+performance).
+
+To reproduce the analysis yourself, you'll need R with the following
+packages: `tidyverse`, `tidytext`, `quanteda`, `quanteda.textplots`,
+`quanteda.textstats`, `text2vec`, `caret`, `glmnet`, `randomForest`,
+`stm`, `tm`, `pROC`, and `doParallel`. Update the file paths in the data
+import chunk to point to your local copy of the dataset, then render with:
+
 ```bash
-git clone https://github.com/annagtz1/skill-demand-ai-ml-job-postings.git
-cd skill-demand-ai-ml-job-postings
-pip install -r requirements.txt
+quarto render skill-demand-ai-ml-job-postings.qmd
 ```
 
-Then run the main notebook or script (e.g. `notebooks/01_topic_modeling.ipynb`)
-to reproduce the embeddings, topic model, and classifier.
+**Note on compute:** several steps here are heavier than a typical free
+cloud environment (e.g. Posit Cloud's free tier) can comfortably handle —
+GloVe embedding training via `text2vec`, parallelized cross-validated
+`glmnet`, and the `stm::searchK` sweep across multiple K values with 10
+runs each, all on ~12,000 documents. These ran locally with more available
+memory than most free tiers provide; expect to reduce sample size, lower
+`runs`/`K` values, or use a machine with more RAM if reproducing from
+scratch.
 
 ## Tools
 
-Python · word embeddings · structural topic modeling (STM) · scikit-learn
+R · quanteda · text2vec (GloVe embeddings) · stm (structural topic
+modeling) · glmnet · Quarto
 
 ## Data source
 
-Dataset: “Data Science Job Postings & Skills (2024)” from Kaggle.
-
-Source URL: https://www.kaggle.com/datasets/asaniczka/data-science-job-postingsand-skills
-
-Data were originally scraped from LinkedIn and include job titles, companies, locations,
-extracted skill lists, and free‑text job summaries.
+[Data Science Job Postings & Skills (2024)](https://www.kaggle.com/datasets/asaniczka/data-science-job-postings-and-skills)
+via Kaggle — originally scraped from LinkedIn. ~12,200 postings after
+preprocessing, spanning job titles, companies, locations, extracted skill
+tags, and free-text summaries.
 
 ## Author
 
