@@ -3,8 +3,8 @@
 Analyzing what employers actually mean by "AI/ML skills" — using NLP to turn
 thousands of job postings into a map of the labor market.
 
-See the [project poster](./skill-demand-poster.pdf) for a one-page visual
-summary, or the full write-up below for the complete analysis.
+See the [project deliverable](skill-demand-ai-ml-job-postings.pdf) for a stakeholder ready
+summary.
 
 ## Overview
 
